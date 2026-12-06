@@ -44,7 +44,29 @@ Umbrales propuestos (revisar antes de empezar).
 
 ## P2 - Mejoras menores
 
-_(sin tareas)_
+- [ ] SEC: rutas de lectura accesibles sin API key con la autenticacion activa
+  - Prioridad: p1
+  - Labels: backend, security
+  - Contexto: `backend/api/server.go:27-31` y `backend/api/api_ha.go:23` registran
+    `/api/server`, `/api/dnsMetrics`, `/api/topDestinations`, `/api/health`,
+    `/api/health/deep` y `/api/ha/status` en `api.router` (fuera del grupo
+    `api.routes`, que pasa por `authMiddleware`), asi que no exigen sesion ni
+    `api-key`. Comprobado contra la imagen `ghcr.io/rasty94/goaway:1.1.0` con
+    `/api/authentication` -> `{"enabled":true}` (2026-12-06): esas rutas dan 200
+    sin clave y con una clave invalida; `/api/queries` y `/api/clients` dan 401.
+    `topDestinations` revela los dominios mas consultados de la red a cualquiera
+    que alcance el puerto web.
+  - Criterios de aceptacion:
+    - Con autenticacion activa, `dnsMetrics`, `topDestinations`, `health/deep` y
+      `ha/status` exigen sesion o `api-key` con scope `read` (401 si no).
+    - `/api/health` (liveness del healthcheck del contenedor y de orquestadores)
+      sigue publico pero solo devuelve el estado, sin detalles.
+    - Decidir y documentar si `/api/server` debe seguir publico (lo usa el
+      cliente antes del login).
+    - Con autenticacion desactivada, comportamiento actual.
+    - Tests de API que cubran 401 sin clave, 200 con clave `read`, para cada ruta.
+  - Impacto: clientes externos que lean metricas sin clave (p. ej. paneles) tendran
+    que enviar `api-key`; anotarlo en CHANGELOG como cambio incompatible.
 
 ---
 
