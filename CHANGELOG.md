@@ -1,4 +1,4 @@
-## [Unreleased]
+## [1.1.1] (2026-12-27)
 
 ### Bug Fixes
 * **Blocklist updates**: a failed update no longer loses the list. The daily update and *Update* in the web UI deleted the list before downloading it, and an HTTP error page was stored as if it were the list. The new domains now replace the old ones in one transaction, and only after a `200` download.
