@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Bug Fixes
+* **Blocklist updates**: a failed update no longer loses the list. The daily update and *Update* in the web UI deleted the list before downloading it, and an HTTP error page was stored as if it were the list. The new domains now replace the old ones in one transaction, and only after a `200` download.
+* Updating a list keeps its enabled/disabled state and category, and domains removed upstream stop being blocked without a restart.
+
 ## [1.1.0] (2026-11-27)
 
 ### Features

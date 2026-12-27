@@ -34,6 +34,7 @@ type DomainRepository interface {
 	CreateDomainsInBatches(ctx context.Context, domains []database.Blacklist, batchSize int) error
 	DeleteDomain(ctx context.Context, domain string) error
 	DeleteDomainsBySourceID(ctx context.Context, sourceID uint) error
+	ReplaceSourceDomains(ctx context.Context, name, url string, domains []string, batchSize int) error
 	DeleteCustomDomain(ctx context.Context, domain string, sourceID uint) error
 	GetDomainsWithCategory(ctx context.Context) (map[string][]string, error)
 }
@@ -308,6 +309,33 @@ func (r *repository) DeleteDomainsBySourceID(ctx context.Context, sourceID uint)
 		return fmt.Errorf("failed to remove domains for source ID %d: %w", sourceID, err)
 	}
 	return nil
+}
+
+// ReplaceSourceDomains swaps every domain of a source atomically. All queries go through tx.
+func (r *repository) ReplaceSourceDomains(ctx context.Context, name, url string, domains []string, batchSize int) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var source database.Source
+		if err := tx.Where("name = ? AND url = ?", name, url).First(&source).Error; err != nil {
+			return fmt.Errorf("failed to get source '%s': %w", name, err)
+		}
+
+		if err := tx.Where("source_id = ?", source.ID).Delete(&database.Blacklist{}).Error; err != nil {
+			return fmt.Errorf("failed to remove domains for source '%s': %w", name, err)
+		}
+
+		entries := make([]database.Blacklist, 0, len(domains))
+		for _, d := range domains {
+			entries = append(entries, database.Blacklist{Domain: d, SourceID: source.ID})
+		}
+		if err := tx.CreateInBatches(entries, batchSize).Error; err != nil {
+			return fmt.Errorf("failed to add domains for source '%s': %w", name, err)
+		}
+
+		if err := tx.Model(&source).Update("last_updated", time.Now()).Error; err != nil {
+			return fmt.Errorf("failed to update source '%s': %w", name, err)
+		}
+		return nil
+	})
 }
 
 func (r *repository) DeleteCustomDomain(ctx context.Context, domain string, sourceID uint) error {

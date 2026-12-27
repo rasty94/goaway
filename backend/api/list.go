@@ -261,14 +261,15 @@ func (api *API) runUpdateList(c *gin.Context) {
 		return
 	}
 
-	err := api.BlacklistService.RemoveSourceAndDomains(context.Background(), name, listURL)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if err := api.BlacklistService.UpdateList(context.Background(), name, listURL); err != nil {
+		log.Error("Failed to update list '%s': %v", name, err)
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
 		return
 	}
-	err = api.BlacklistService.FetchAndLoadHosts(context.Background(), listURL, name)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+
+	if err := api.BlacklistService.PopulateCache(context.Background()); err != nil {
+		log.Error("Failed to populate blocklist cache: %v", err)
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
 		return
 	}
 

@@ -355,6 +355,10 @@ func (s *Service) FetchRemoteHostsList(ctx context.Context, url string) ([]strin
 		_ = Body.Close()
 	}(resp.Body)
 
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("failed to fetch hosts file from %s: unexpected status %s", url, resp.Status)
+	}
+
 	domains, err := s.ExtractDomains(resp.Body)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to extract domains from %s: %w", url, err)
@@ -380,17 +384,9 @@ func calculateDomainsChecksum(domains []string) string {
 }
 
 func (s *Service) FetchAndLoadHosts(ctx context.Context, url, name string) error {
-	resp, err := s.httpClient.Get(url)
+	domains, _, err := s.FetchRemoteHostsList(ctx, url)
 	if err != nil {
-		return fmt.Errorf("failed to fetch hosts file from %s: %w", url, err)
-	}
-	defer func(Body io.ReadCloser) {
-		_ = Body.Close()
-	}(resp.Body)
-
-	domains, err := s.ExtractDomains(resp.Body)
-	if err != nil {
-		return fmt.Errorf("failed to extract domains from %s: %w", url, err)
+		return err
 	}
 
 	if err := s.InitializeBlocklist(ctx, name, url); err != nil {
@@ -713,6 +709,21 @@ func (s *Service) ToggleBlocklistStatus(ctx context.Context, name string) error 
 	return s.repository.ToggleSourceActive(ctx, name)
 }
 
+// UpdateList downloads the list and swaps its domains in one transaction: on any
+// failure the current domains stay. The caller refreshes the cache with PopulateCache.
+func (s *Service) UpdateList(ctx context.Context, name, url string) error {
+	domains, _, err := s.FetchRemoteHostsList(ctx, url)
+	if err != nil {
+		return err
+	}
+
+	batchSize := s.config.BatchSize
+	if batchSize == 0 {
+		batchSize = defaultBatchSize
+	}
+	return s.repository.ReplaceSourceDomains(ctx, name, url, domains, batchSize)
+}
+
 func (s *Service) RemoveSourceAndDomains(ctx context.Context, name, url string) error {
 	return s.repository.WithTransaction(ctx, func(tx *gorm.DB) error {
 		source, err := s.repository.GetSourceByNameAndURL(ctx, name, url)
@@ -855,13 +866,8 @@ func (s *Service) ScheduleAutomaticListUpdates(ctx context.Context) {
 					continue
 				}
 
-				if err := s.RemoveSourceAndDomains(bgCtx, source.Name, source.URL); err != nil {
-					log.Warning("Failed to remove old domains for %s: %v", source.Name, err)
-					continue
-				}
-
-				if err := s.FetchAndLoadHosts(bgCtx, source.URL, source.Name); err != nil {
-					log.Warning("Failed to fetch and load hosts for %s: %v", source.Name, err)
+				if err := s.UpdateList(bgCtx, source.Name, source.URL); err != nil {
+					log.Warning("Failed to update %s, keeping the current list: %v", source.Name, err)
 					continue
 				}
 
